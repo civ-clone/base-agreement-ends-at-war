@@ -1,22 +1,34 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.register = void 0;
-const Agreement_1 = require("@civ-clone/core-agreement/Agreement");
-const agreeing_1 = require("@civ-clone/core-agreement/agreeing");
-const Created_1 = require("@civ-clone/core-diplomacy/Rules/Interaction/Created");
-const Criterion_1 = require("@civ-clone/core-rule/Criterion");
+const AgreementEnds_1 = require("@civ-clone/core-agreement/Rules/AgreementEnds");
+const DeclaredWar_1 = require("@civ-clone/base-diplomacy/Rules/DeclaredWar");
 const Effect_1 = require("@civ-clone/core-rule/Effect");
+const Low_1 = require("@civ-clone/core-rule/Priorities/Low");
 const War_1 = require("@civ-clone/base-diplomacy-declaration-war/War");
 const defaultGame_1 = require("@civ-clone/core-game/defaultGame");
+const endAtWar_1 = require("./endAtWar");
 /** Every agreement between two players ends as one declares war on the other, who has broken them. */
 const register = (game) => {
-    game.rules.register(new Created_1.default('base-agreement-ends-at-war:interaction/created/end-agreements', new Criterion_1.default((interaction) => interaction instanceof War_1.default), new Effect_1.default((war) => {
-        // The first is the one who declared it.
-        const [attacker, attacked] = war.players();
-        game
-            .extension(Agreement_1.agreements)
-            .getByPlayers(attacker, attacked)
-            .forEach((agreement) => (0, agreeing_1.endAgreement)(game, agreement, { brokenBy: attacker, reason: 'war' }));
+    const warBetween = (player, other) => game.interactions
+        .getByPlayers(player, other)
+        .find((interaction) => interaction instanceof War_1.default && interaction.active());
+    game.rules.register(
+    // Last, as a rule set may make something else of it: Civilization II's war on an ally only ends the alliance.
+    new DeclaredWar_1.default('base-agreement-ends-at-war:declared-war/end-agreements', new Low_1.default(), 
+    // Not a criterion, as those of every rule are asked before any rule has its effect.
+    new Effect_1.default((by, against) => {
+        if (warBetween(by, against) !== undefined) {
+            (0, endAtWar_1.default)(game, by, against);
+        }
+    })), 
+    // For a war nobody declared, such as one an incident leads to.
+    new AgreementEnds_1.default('base-agreement-ends-at-war:agreement/ends/at-war', new Effect_1.default((agreement) => {
+        const war = warBetween(...agreement.players());
+        // The first is the one who started it.
+        return war === undefined
+            ? null
+            : { brokenBy: war.players()[0], reason: 'war' };
     })));
 };
 exports.register = register;
