@@ -1,6 +1,9 @@
 import { Agreement, agreements } from '@civ-clone/core-agreement/Agreement';
+import Deal from '@civ-clone/core-deal/Deal';
+import DealValid from '@civ-clone/core-deal/Rules/DealValid';
 import Game from '@civ-clone/core-game/Game';
 import Never from '@civ-clone/core-diplomacy/Expiries/Never';
+import Peace from '@civ-clone/base-diplomacy-declaration-peace/Peace';
 import Player from '@civ-clone/core-player/Player';
 import Term from '@civ-clone/core-deal/Term';
 import War from '@civ-clone/base-diplomacy-declaration-war/War';
@@ -14,6 +17,14 @@ import register from '../registerRules';
 
 class FavourTerm extends Term {
   runs(): boolean {
+    return true;
+  }
+}
+
+class OnceTerm extends Term {}
+
+class TreatyTerm extends Term {
+  isTreaty(): boolean {
     return true;
   }
 }
@@ -123,5 +134,50 @@ describe('war', (): void => {
 
     expect(inForce()).eql([kept]);
     expect(broken.brokenBy(b, a).length).equal(1);
+  });
+
+  it('leaves them under a treaty, though an earlier war was never ended', (): void => {
+    const {
+        agreed,
+        broken,
+        game,
+        inForce,
+        players: [a, b],
+      } = setUp(),
+      peace = new Peace(a, b, new Never(), game.rules);
+
+    game.interactions.register(new War(a, b, new Never(), game.rules), peace);
+
+    const kept = agreed(b, a);
+
+    runAgreements(game, b);
+    expect(inForce()).eql([kept]);
+
+    // And blames nobody for the peace's end, as the war's own start was before it.
+    peace.expire(b);
+    runAgreements(game, b);
+    expect(inForce()).eql([]);
+    expect(broken.entries()).eql([]);
+  });
+
+  it('lets two at war agree to nothing that runs, without a treaty', (): void => {
+    const {
+        declare,
+        game,
+        players: [a, b],
+      } = setUp(),
+      valid = (...terms: Term[]): boolean =>
+        game.rules
+          .process(DealValid, new Deal(a, b, ...terms), null)
+          .every((answer) => answer),
+      favour = new FavourTerm(a, b);
+
+    expect(valid(favour)).equal(true);
+    declare(a, b);
+    expect(valid(favour)).equal(false);
+    expect(valid(new OnceTerm(a, b))).equal(true);
+    expect(valid(favour, new TreatyTerm(a, b), new TreatyTerm(b, a))).equal(
+      true
+    );
   });
 });
